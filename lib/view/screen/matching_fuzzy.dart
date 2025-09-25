@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import 'package:signlang_translation/core/constant/color.dart';
 import 'package:signlang_translation/view/widget/alert_message.dart';
 import 'package:signlang_translation/controller/maching_fuzzy_controller.dart';
@@ -12,47 +11,10 @@ class MatchScoreScreen extends StatefulWidget {
 }
 
 class _MatchScoreScreenState extends State<MatchScoreScreen> {
-  List<String>? words = [];
-  
+  List<Map<String, dynamic>>? searchResults = [];
   String? imagepath;
   bool isLoading = false;
   final TextEditingController _controller = TextEditingController();
-
-  // getSynonm() async {
-  //   if (synonms.isEmpty) {
-  //     synonms = await MatchingWithFuzzyController.instance.getSynonyms();
-  //   }
-  // }
-
-  // getmatch(String term) async {
-  //   var dis;
-  //   if (matchingDistance.isNotEmpty) {
-  //     matchingDistance.clear();
-  //   }
-
-  //   for (int i = 0; i < synonms.length; i++) {
-  //     dis = await synonms[i]['synonym'].toString().levenshteinDistance(term);
-  //     matchingDistance.add(dis);
-  //   }
-  // }
-
-  // int findIndexOfSmallest(List<int> numbers) {
-  //   if (numbers.isEmpty) {
-  //     throw Exception('The list is empty.');
-  //   }
-
-  //   int smallest = numbers[0];
-  //   int smallestIndex = 0;
-
-  //   for (int i = 1; i < numbers.length; i++) {
-  //     if (numbers[i] < smallest) {
-  //       smallest = numbers[i];
-  //       smallestIndex = i;
-  //     }
-  //   }
-
-  //   return smallestIndex;
-  // }
 
   @override
   void initState() {
@@ -60,12 +22,50 @@ class _MatchScoreScreenState extends State<MatchScoreScreen> {
   }
 
   GlobalKey<FormState> formstate = GlobalKey();
+
+  // New method to handle the search
+  Future<void> searchForTerm(String term) async {
+    if (term.isEmpty) return;
+
+    setState(() {
+      isLoading = true;
+      imagepath = null;
+      searchResults = [];
+    });
+
+    try {
+      final results = await MatchingWithFuzzyController.instance.searchWord(term);
+      
+      setState(() {
+        searchResults = results;
+        
+        if (results.isNotEmpty) {
+          // Use the first matching result to get the image
+          final wordId = results[0]['id'];
+          imagepath = "assets/images/$wordId.png";
+        } else {
+          imagepath = null;
+          shoMessage(context);
+        }
+        
+        isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        isLoading = false;
+        imagepath = null;
+        searchResults = [];
+      });
+      // Handle error appropriately
+      print('Search error: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(
-    
         body: Container(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -111,55 +111,44 @@ class _MatchScoreScreenState extends State<MatchScoreScreen> {
                         icon: const Icon(Icons.clear, color: Colors.grey),
                         onPressed: () {
                           _controller.clear();
+                          setState(() {
+                            imagepath = null;
+                            searchResults = [];
+                          });
                         },
                       ),
                       prefixIcon: IconButton(
-                        icon:
-                            const Icon(Icons.search, color: AppColor.mainColor),
+                        icon: const Icon(Icons.search, color: AppColor.mainColor),
                         onPressed: () async {
                           if (formstate.currentState!.validate()) {
-                            setState(() {
-                              isLoading = true;
-                            });
-                            // await getSynonm();
-                            // await getmatch(_controller.text);
-
-                            // synonIndex = findIndexOfSmallest(matchingDistance);
-
-                            if ( 0 >= _controller.text.length) {
-                              shoMessage(context);
-                              setState(() {
-                                isLoading = false;
-                              });
-                              return;
-                            } else {
-                              var result = await MatchingWithFuzzyController
-                                  .instance
-                                  .getWord();
-                              setState(() {
-                                if (result.isNotEmpty) {
-                                  words!.clear();
-                                  imagepath = null;
-                                  imagepath =
-                                      "assets/images/${result[0]['wordId']}.png";
-                                  for (var row in result) {
-                                    words!.add(row['synonym']);
-                                  }
-                                } else {
-                                  shoMessage(context);
-                                  imagepath = null;
-                                  words!.clear();
-                                }
-                                isLoading = false;
-                              });
-                            }
+                            await searchForTerm(_controller.text);
                           }
                         },
                       ),
                     ),
+                    onFieldSubmitted: (value) async {
+                      if (formstate.currentState!.validate()) {
+                        await searchForTerm(value);
+                      }
+                    },
                   ),
                 ),
                 const SizedBox(height: 20),
+                
+                // Display search results count
+                if (searchResults != null && searchResults!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text(
+                      'تم العثور على ${searchResults!.length} نتيجة',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                
                 Expanded(
                   child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 300),
@@ -181,7 +170,9 @@ class _MatchScoreScreenState extends State<MatchScoreScreen> {
                                     ),
                                     const SizedBox(height: 10),
                                     Text(
-                                      'لا توجد صورة متاحة',
+                                      searchResults == null 
+                                          ? 'ابحث عن كلمة'
+                                          : 'لا توجد صورة متاحة',
                                       style: TextStyle(
                                         color: Colors.white,
                                         fontSize: 16,
@@ -204,10 +195,35 @@ class _MatchScoreScreenState extends State<MatchScoreScreen> {
                                         height: 224,
                                         width: 224,
                                         fit: BoxFit.cover,
+                                        errorBuilder: (context, error, stackTrace) {
+                                          return Container(
+                                            height: 224,
+                                            width: 224,
+                                            color: Colors.grey[300],
+                                            child: Column(
+                                              mainAxisAlignment: MainAxisAlignment.center,
+                                              children: [
+                                                Icon(Icons.image_not_supported, size: 50),
+                                                Text('الصورة غير موجودة'),
+                                              ],
+                                            ),
+                                          );
+                                        },
                                       ),
                                     ),
                                   ),
                                   const SizedBox(height: 20),
+                                  
+                                  // Display the Arabic word
+                                  if (searchResults!.isNotEmpty)
+                                    Text(
+                                      'الكلمة: ${searchResults![0]['wordInAr']}',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
                                 ],
                               ),
                   ),
@@ -216,7 +232,6 @@ class _MatchScoreScreenState extends State<MatchScoreScreen> {
             ),
           ),
         ),
-        // drawer: const SideBar(),
       ),
     );
   }
